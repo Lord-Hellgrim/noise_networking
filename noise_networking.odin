@@ -1,11 +1,15 @@
 package noise_networking
 
+import "core:bytes"
 
 import "core:crypto/noise"
 import "core:net"
 import "core:fmt"
 import "core:encoding/endian"
 import "core:time"
+import "core:crypto/ecdh"
+
+STEP_CAP :: 5
 
 
 Connection :: struct {
@@ -23,6 +27,7 @@ ConnectionStatus :: enum {
     send_error,
     recv_error,
     handshakestate_initialization_error,
+
 }
 
 DEFAULT_PROTOCOL_NAME :: "Noise_NN_25519_AESGCM_SHA256"
@@ -189,9 +194,139 @@ establish_connection_step :: proc(handshakestate: ^noise.Handshake_State, socket
     }
 }
 
+alt_initiate_connection :: proc(peer: net.Endpoint, ad: []u8 = nil, prologue: []u8 = nil, protocol := DEFAULT_PROTOCOL_NAME, s: ^ecdh.Private_Key = nil, rs : ^ecdh.Public_Key = nil) -> (Connection, ConnectionStatus) {
+    handshake_state : noise.Handshake_State
+    init_status := noise.handshake_init(&handshake_state, true, prologue, s, rs, DEFAULT_PROTOCOL_NAME)
+    fmt.println(init_status)
+    if init_status != .Ok {
+        return {}, .handshakestate_initialization_error
+    }
+
+    socket, tcp_dial_status := net.dial_tcp(peer)
+    fmt.println("tcp dial status: ", tcp_dial_status)
+
+    input_message_buffer: [noise.MAX_STEP_MSG_SIZE]u8
+    output_message_buffer: [noise.MAX_STEP_MSG_SIZE]u8
+    input_message := input_message_buffer[:]
+    output_message := output_message_buffer[:]
+
+    step_status: noise.Status
+
+    for i in 0..<STEP_CAP {
+        if i == 0 {
+            _, _, step_status = noise.handshake_initiator_step(&handshake_state, nil, dst = output_message)
+        } else {
+            _, _, step_status = noise.handshake_initiator_step(&handshake_state, input_message, dst = output_message)
+        }
+        
+        #partial switch step_status {
+            // States
+            case .Handshake_Pending: {
+                send_status := send_length_prefixed(socket, output_message)
+                if send_status != .ok {
+                    fmt.println("send_error: ", send_status)
+                    panic("Unable to send a message via TCP/IP for noise handshake")
+                }
+                _, recv_status := read_length_prefixed(socket, dst = input_message)
+                if recv_status != .None {
+                    fmt.println("recv_status: ", recv_status)
+                    panic("Unable to receive message via TCP/IP for noise handshake")
+                }
+            }
+            case .Handshake_Complete: {
+                send_status := send_length_prefixed(socket, output_message)
+                if send_status != .ok {
+                    fmt.println("send_error: ", send_status)
+                    panic("Unable to send a message via TCP/IP for noise handshake")
+                }
+                cipherstates : noise.Cipher_States
+                split_status := noise.handshake_split(&handshake_state, &cipherstates)
+                if split_status != .Ok {
+                    connection := Connection{cipherstates = cipherstates, peer = peer, socket = socket}
+                    return connection, .ok
+                }
+            }
+            case: {
+                fmt.println("step_status: ", step_status)
+                panic("Invalid state encountered during handshake!!")
+                
+            }
+        }
+    }
+
+    return {}, .handshakestate_initialization_error
+}
+
+alt_establish_connection :: proc(socket: net.TCP_Socket, peer: net.Endpoint, ad: []u8 = nil, prologue: []u8 = nil, protocol := DEFAULT_PROTOCOL_NAME, s: ^ecdh.Private_Key = nil, rs : ^ecdh.Public_Key = nil) -> (Connection, ConnectionStatus) {
+
+    handshake_state : noise.Handshake_State
+    init_status := noise.handshake_init(&handshake_state, true, prologue, s, rs, DEFAULT_PROTOCOL_NAME)
+    fmt.println(init_status)
+    if init_status != .Ok {
+        return {}, .handshakestate_initialization_error
+    }
+
+    input_message_buffer : [noise.MAX_STEP_MSG_SIZE]u8
+    input_message := input_message_buffer[:]
+    output_message_buffer : [noise.MAX_STEP_MSG_SIZE]u8
+    output_message := output_message_buffer[:]
+
+
+    _, recv_error := read_length_prefixed(socket, dst = input_message)
+    if recv_error != .None {
+        fmt.println("Failed to receive handshake message via TCP_IP")
+        fmt.println("Error code: ", recv_error)
+        panic("AAAAAAAAAAA")
+    }
+
+    for i in 0..<STEP_CAP {
+        _, _, step_status := noise.handshake_responder_step(&handshake_state, input_message, dst = output_message)
+        #partial switch step_status {
+            case .Handshake_Pending: {
+                send_status := send_length_prefixed(socket, output_message)
+                if send_status != .ok {
+                    fmt.println("send_error: ", send_status)
+                    panic("Unable to send a message via TCP/IP for noise handshake")
+                }
+                _, recv_status := read_length_prefixed(socket, dst = input_message)
+                if recv_status != .None {
+                    fmt.println("recv_status: ", recv_status)
+                    panic("Unable to receive message via TCP/IP for noise handshake")
+                }
+            }
+            case .Handshake_Complete: {
+                send_status := send_length_prefixed(socket, output_message)
+                if send_status != .ok {
+                    fmt.println("send_error: ", send_status)
+                    panic("Unable to send a message via TCP/IP for noise handshake")
+                }
+                cipherstates : noise.Cipher_States
+                split_status := noise.handshake_split(&handshake_state, &cipherstates)
+                if split_status != .Ok {
+                    connection := Connection{cipherstates = cipherstates, peer = peer, socket = socket}
+                    return connection, .ok
+                }
+            }
+            case: {
+                fmt.println("step_status: ", step_status)
+                panic("Invalid state encountered during handshake")
+            }
+        }
+    }
+
+    return {}, .handshakestate_initialization_error
+
+}
+
 send_data :: proc(connection: ^Connection, data: []u8, ad: []u8 = nil, allocator := context.allocator) -> ConnectionStatus {
-    
-    message, prepare_status := noise.seal_message(&connection.cipherstates, ad, data, allocator = allocator)
+    fmt.println("calling send_data...")
+    fmt.println("data: ", data)
+    message, prepare_status := noise.seal_message(&connection.cipherstates,ad, data, allocator = allocator)
+    if prepare_status != .Ok {
+        return .send_error
+    }
+    fmt.println("prepate_status: ", prepare_status)
+    fmt.println("len(message)", len(message))
     nonce : u64
     if connection.cipherstates.initiator {
         nonce = connection.cipherstates.c1_i_to_r.n - 1
@@ -199,6 +334,7 @@ send_data :: proc(connection: ^Connection, data: []u8, ad: []u8 = nil, allocator
         nonce = connection.cipherstates.c2_r_to_i.n - 1
     }
     message_len := u64(len(message) + 8)
+    fmt.println("message_len: ", message_len)
     nonce_bytes : [8]u8
     endian.put_u64(nonce_bytes[:], .Little, nonce)
     message_len_bytes : [8]u8
@@ -217,14 +353,84 @@ send_data :: proc(connection: ^Connection, data: []u8, ad: []u8 = nil, allocator
     return .ok
 }
 
+alt_send_data :: proc(connection: ^Connection, data: []u8, ad: []u8 = nil) -> ConnectionStatus {
+    total_data_len := len(data)
+    
+    data_len_bytes : [8]u8
+    endian.put_u64(data_len_bytes[:], .Little, u64(total_data_len))
+    len_bytes_sent, len_send_error := net.send_tcp(connection.socket, data_len_bytes[:])
+    if len_send_error != .None {
+        fmt.println("encountered error while sending: ", len_send_error)
+        return .send_error
+    }
+    send_buffer : [noise.MAX_PACKET_SIZE]u8
+    i := 0
+    for i < total_data_len {
+        packet_len := min(noise.MAX_PACKET_SIZE - noise.TAG_SIZE, total_data_len - i)
+        _, status := noise.seal_message(&connection.cipherstates, ad, data[i:][:packet_len], dst = send_buffer[:packet_len + noise.TAG_SIZE])
+        if status != .Ok {
+            fmt.println("encountered error while sending: ", status)
+            return .send_error
+        }
+
+        bytes_written, tcp_error := net.send_tcp(connection.socket, send_buffer[:])
+        
+        i += noise.MAX_PACKET_SIZE
+    }
+
+    return .ok
+}
+
+alt_receive_data :: proc(connection: ^Connection, dst: []u8, expected_len: u64 = 0) -> (ConnectionStatus) {
+    len_buffer : [8]u8
+    if len(dst) != int(expected_len) || expected_len == 0 {
+        return .recv_error
+    }
+    bytes_received, len_status := net.recv_tcp(connection.socket, len_buffer[:])
+
+    reported_length, _ := endian.get_u64(len_buffer[:], .Little)
+    if expected_len > 0 {
+        if reported_length != expected_len {
+            fmt.println("Mismatch between expected and reported length------------------------------")
+            fmt.println("reported length = ", reported_length)
+            fmt.println("Expected length = ", expected_len)
+            fmt.println("---------------------------------------------------------------------------")
+            return .recv_error
+        }
+    }
+
+    i := 0
+    recv_buffer := make([]u8, noise.MAX_PACKET_SIZE)
+    for i < int(reported_length) {
+        packet_len := min(noise.MAX_PACKET_SIZE, int(reported_length) - i)
+        rec_slice := dst[i:][:packet_len]
+        j := 0
+        for j < packet_len {
+            bytes_received, recv_status := net.recv_tcp(connection.socket, recv_buffer[:packet_len])
+            if bytes_received == packet_len {
+                break
+            } else {
+                j += bytes_received
+            }
+        }
+        _, open_status := noise.open_message(&connection.cipherstates, nil, recv_buffer, dst = rec_slice)
+        i += packet_len
+    }
+
+    return .ok
+}
+
 // Returns data and the nonce used to encrypt that particular data packet
 receive_data :: proc(connection : ^Connection, ad: []u8 = nil, expected_len := -1, dst: []u8 = nil, allocator := context.allocator) -> ([]u8, u64, ConnectionStatus) {
     data, status := read_length_prefixed(connection.socket, expected_len, dst = dst, allocator = allocator)
     if data == nil && dst != nil {
         data = dst
     }
+    if status != .None {
+        fmt.println("Reiceived tcp error: ", status)
+        panic("couldn't receive")
+    }
     fmt.println("Data: ", data)
-    fmt.println(status)
     nonce := u64(from_le_bytes(data[:8]))
     data = data[8:]
     message, noise_status := noise.open_message(&connection.cipherstates, ad, data, dst = data)
@@ -254,7 +460,7 @@ send_length_prefixed :: proc(socket: net.TCP_Socket, message: []u8) -> Connectio
 }
 
 // Strips the length prefix from the data packet
-read_length_prefixed :: proc(socket: net.TCP_Socket, expected_len: int, dst: []u8 = nil, allocator := context.allocator) -> ([]u8, net.TCP_Recv_Error) {
+read_length_prefixed :: proc(socket: net.TCP_Socket, max_len: int = 0, dst: []u8 = nil, allocator := context.allocator) -> ([]u8, net.TCP_Recv_Error) {
     length : [8]u8
     bytes_received, status := net.recv_tcp(socket, length[:])
     fmt.println("Bytes received: ", bytes_received)
@@ -262,8 +468,10 @@ read_length_prefixed :: proc(socket: net.TCP_Socket, expected_len: int, dst: []u
         panic("AAAAAAA")
     }
     data_len, _ := endian.get_u64(length[:], .Little)
-    if int(data_len) != expected_len {
-        if expected_len > 0 {
+    fmt.println("data_len : ", data_len)
+    fmt.println("max_len: ", max_len)
+    if int(data_len) > max_len {
+        if max_len > 0 {
             return nil, .Invalid_Argument
         }
     }
@@ -275,11 +483,13 @@ read_length_prefixed :: proc(socket: net.TCP_Socket, expected_len: int, dst: []u
         assert(len(dst) > int(data_len))
         result = dst
     }
+    fmt.println("dst: ", result)
     bytes_received  = 0
     status = .None
     for u64(bytes_received) < data_len || status != .None {
         bytes_received, status = net.recv_tcp(socket, result[bytes_received:])
-        time.sleep(time.Second)
+        fmt.println("bytes_received: ", bytes_received)
+        // time.sleep(time.Second)
     }
 
     return result, status
