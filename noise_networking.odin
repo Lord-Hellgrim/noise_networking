@@ -141,6 +141,7 @@ encrypt_and_send :: proc(connection: ^Connection, plaintext_data: []u8) -> Error
         packet_size := min(noise.MAX_PACKET_SIZE-noise.TAG_SIZE, len(plaintext_data) - total_sent)
         sealed_message, status := noise.seal_message(&connection.cipherstates, nil, plaintext_data[total_sent:total_sent + packet_size], allocator = arena)
         fmt.println("seal_message status: ", status)
+        fmt.println("start of current_message: ", sealed_message[:20])
         send_error = send_message(connection.socket, sealed_message)
         total_sent += packet_size
     }
@@ -150,7 +151,7 @@ encrypt_and_send :: proc(connection: ^Connection, plaintext_data: []u8) -> Error
     return send_error
 }
 
-receive_and_decrypt :: proc(connection: ^Connection, dst: []u8, allocator := context.allocator) -> ([]u8, Error) {
+receive_and_decrypt :: proc(connection: ^Connection, allocator := context.allocator) -> ([]u8, Error) {
     
     number_of_packet_buffer : [8]u8
     net.recv_tcp(connection.socket, number_of_packet_buffer[:])
@@ -171,9 +172,10 @@ receive_and_decrypt :: proc(connection: ^Connection, dst: []u8, allocator := con
             &connection.cipherstates, 
             nil, 
             recv_buffer[:bytes_read], 
-            dst = total_message[total_pointer:total_pointer+bytes_read - noise.TAG_SIZE]
+            dst = total_message[total_pointer:][:bytes_read - noise.TAG_SIZE]
         )
         fmt.println("open status", open_status)
+        fmt.println("start of current message: ", total_message[total_pointer:][:20])
         total_pointer += bytes_read - noise.TAG_SIZE
     }
 
@@ -263,8 +265,7 @@ main :: proc() {
             fmt.println("Connection accepted")
             connection, connection_status := establish_connection(socket, peer)
             fmt.println(connection)
-            dst := make([]u8, 1_001_000)
-            decrypted_message, recv_error := receive_and_decrypt(&connection, dst[:])
+            decrypted_message, recv_error := receive_and_decrypt(&connection)
             hash_context : hash.Context
             fmt.println("test data start: ", test_data[:20])
             fmt.println("decrypted start: ", decrypted_message[:20])
