@@ -249,10 +249,11 @@ main :: proc() {
             panic("Couldn't parse endpoint address")
         }
         listener, listen_error := net.listen_tcp(server_address)
-        
+        fmt.println("Server running...")
         server_should_run := true
         for server_should_run {
             socket, peer, accept_error := net.accept_tcp(listener)
+            fmt.println("Connection accepted")
             connection, connection_status := establish_connection(socket, peer)
             dst : [200]u8
             decrypted_message, recv_error := receive_and_decrypt(&connection, dst[:])
