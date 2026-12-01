@@ -50,6 +50,7 @@ initiate_connection :: proc(server_address: net.Endpoint) -> (Connection, Error)
     
     recv_buffer: [150]u8
     bytes_read, recv_error := receive_message(socket, recv_buffer[:]); if recv_error != .none { panic("RECV ERROR") };
+    fmt.println(recv_buffer[:bytes_read])
 
     _, read_status := noise.handshake_read_message(&handshakestate, recv_buffer[:bytes_read], dst = decrypt_buffer[:])
 
@@ -92,6 +93,7 @@ establish_connection :: proc(socket: net.TCP_Socket, peer: net.Endpoint) -> (Con
     new_message, write_status := noise.handshake_write_message(&handshakestate, nil)
     
     send_error := send_message(socket, new_message); if send_error != .none { panic("SEND ERROR") };
+    fmt.println(new_message)
     delete(new_message)
 
     if handshakestate.status == .Handshake_Complete {
