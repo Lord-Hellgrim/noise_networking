@@ -166,7 +166,6 @@ receive_and_decrypt :: proc(connection: ^Connection, dst: []u8, allocator := con
             panic("READ 0 bytes during recv loop")
         }
         fmt.println("bytes read this loop: ", bytes_read)
-        fmt.println("received message: ", recv_buffer[:bytes_read])
         _, open_status := noise.open_message(
             &connection.cipherstates, 
             nil, 
