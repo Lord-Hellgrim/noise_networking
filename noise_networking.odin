@@ -1,5 +1,6 @@
 package noise_net
 
+import "core:crypto"
 import "core:crypto/noise"
 import "core:net"
 import "core:fmt"
@@ -144,7 +145,7 @@ encrypt_and_send :: proc(connection: ^Connection, plaintext_data: []u8) -> Error
         total_sent += packet_size
     }
 
-    
+
 
     return send_error
 }
@@ -229,6 +230,10 @@ receive_message :: proc(socket: net.TCP_Socket, dst: []u8) -> (int, Error) {
 
 
 main :: proc() {
+
+    test_data := make([]u8, 1_000_000)
+    crypto.rand_bytes(test_data)
+
     when ODIN_OS == .Windows {
         server_address, parsed_correctly := net.parse_endpoint("127.0.0.1:3005")
         if !parsed_correctly {
@@ -238,20 +243,6 @@ main :: proc() {
         fmt.println(connection)
         if connection_error != .none {
             panic("CONNECTION ERROR")
-        }
-
-        test_data :[110]u8 = {
-            1,2,3,4,5,6,7,8,9,0,
-            1,2,3,4,5,6,7,8,9,0,
-            1,2,3,4,5,6,7,8,9,0,
-            1,2,3,4,5,6,7,8,9,0,
-            1,2,3,4,5,6,7,8,9,0,
-            1,2,3,4,5,6,7,8,9,0,
-            1,2,3,4,5,6,7,8,9,0,
-            1,2,3,4,5,6,7,8,9,0,
-            1,2,3,4,5,6,7,8,9,0,
-            1,2,3,4,5,6,7,8,9,0,
-            1,2,3,4,5,6,7,8,9,0,
         }
 
         encrypt_and_send(&connection, test_data[:])
@@ -269,9 +260,9 @@ main :: proc() {
             socket, peer, accept_error := net.accept_tcp(listener)
             fmt.println("Connection accepted")
             connection, connection_status := establish_connection(socket, peer)
-            dst : [200]u8
+            dst : [1_001_000]u8
             decrypted_message, recv_error := receive_and_decrypt(&connection, dst[:])
-            fmt.println("decrypted message is...\n", decrypted_message)
+            assert(slice.equal(decrypted_message, test_data))
             server_should_run = false
         }
     }
