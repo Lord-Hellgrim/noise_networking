@@ -5,6 +5,7 @@ import "core:net"
 import "core:fmt"
 import "core:encoding/endian"
 import "core:slice"
+import "core:mem"
 
 
 DEFAULT_PROTOCOL_STRING :: "Noise_NN_25519_AESGCM_SHA256"
@@ -125,15 +126,21 @@ encrypt_and_send :: proc(connection: ^Connection, plaintext_data: []u8) -> Error
     endian.put_u64(number_of_packets_as_bytes[:], .Little, u64(number_of_packets))
     net.send_tcp(connection.socket, number_of_packets_as_bytes[:])
 
+    recv_buffer := make([]u8, noise.MAX_PACKET_SIZE*2)
+    defer delete(recv_buffer)
+    backing_arena : mem.Arena
+    mem.arena_init(&backing_arena, recv_buffer)
+    arena := mem.arena_allocator(&backing_arena)
+
     total_sent := 0
     send_error : Error
-    dst := make([]u8, noise.MAX_PACKET_SIZE*2)
     for total_sent < len(plaintext_data) {
+        free_all(arena)
         packet_size := min(noise.MAX_PACKET_SIZE, len(plaintext_data) - total_sent)
-        _, status := noise.seal_message(&connection.cipherstates, nil, plaintext_data[total_sent:total_sent + packet_size], dst = dst[:packet_size])
+        sealed_message, status := noise.seal_message(&connection.cipherstates, nil, plaintext_data[total_sent:total_sent + packet_size], allocator = arena)
         fmt.println("seal_message status: ", status)
-        send_error = send_message(connection.socket, dst[:packet_size + noise.TAG_SIZE])
-        fmt.println("sent message: ", dst[:packet_size + noise.TAG_SIZE])
+        send_error = send_message(connection.socket, sealed_message)
+        fmt.println("sent message: ", sealed_message)
         total_sent += packet_size
     }
 
