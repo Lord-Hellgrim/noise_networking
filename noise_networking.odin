@@ -46,6 +46,7 @@ initiate_connection :: proc(server_address: net.Endpoint) -> (Connection, Error)
         panic("Encountered write error")
     }
     send_error := send_message(socket, message); if send_error != .none { panic("SEND ERROR") };
+    fmt.println("first message: ", message)
     delete(message)
     
     recv_buffer: [150]u8
@@ -86,7 +87,7 @@ establish_connection :: proc(socket: net.TCP_Socket, peer: net.Endpoint) -> (Con
     message := message_buffer[:]
     decryption_buffer : [150]u8
     bytes_read, recv_error := receive_message(socket, message[:])
-
+    fmt.println("first message: ", message[:bytes_read])
     _, read_status := noise.handshake_read_message(&handshakestate, message[:], dst = decryption_buffer[:])
 
     slice.zero(message)
