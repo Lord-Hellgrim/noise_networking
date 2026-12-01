@@ -153,6 +153,7 @@ receive_and_decrypt :: proc(connection: ^Connection, dst: []u8, allocator := con
     defer delete(recv_buffer)
     for i in 0..<number_of_packets {
         bytes_read, recv_status := receive_message(connection.socket, recv_buffer)
+        fmt.println("bytes read this loop: ", bytes_read)
         _, open_status := noise.open_message(
             &connection.cipherstates, 
             nil, 
