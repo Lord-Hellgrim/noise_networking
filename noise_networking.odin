@@ -150,6 +150,7 @@ receive_and_decrypt :: proc(connection: ^Connection, dst: []u8, allocator := con
     total_pointer := 0
 
     recv_buffer := make([]u8, noise.MAX_PACKET_SIZE*2)
+    defer delete(recv_buffer)
     for i in 0..<number_of_packets {
         bytes_read, recv_status := receive_message(connection.socket, recv_buffer)
         _, open_status := noise.open_message(
@@ -158,6 +159,7 @@ receive_and_decrypt :: proc(connection: ^Connection, dst: []u8, allocator := con
             recv_buffer[:bytes_read], 
             dst = total_message[total_pointer:]
         )
+        fmt.println("open status", open_status)
         total_pointer += bytes_read - noise.TAG_SIZE
     }
 
@@ -258,7 +260,7 @@ main :: proc() {
             connection, connection_status := establish_connection(socket, peer)
             dst : [200]u8
             decrypted_message, recv_error := receive_and_decrypt(&connection, dst[:])
-            fmt.println(decrypted_message)
+            fmt.println("decrypted message is...\n", decrypted_message)
             server_should_run = false
         }
     }
