@@ -133,6 +133,7 @@ encrypt_and_send :: proc(connection: ^Connection, plaintext_data: []u8) -> Error
         _, status := noise.seal_message(&connection.cipherstates, nil, plaintext_data[total_sent:total_sent + packet_size], dst = dst)
         
         send_error = send_message(connection.socket, dst[:packet_size])
+        total_sent += packet_size
     }
 
 
