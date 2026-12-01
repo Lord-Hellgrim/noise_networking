@@ -39,9 +39,9 @@ initiate_connection :: proc(server_address: net.Endpoint) -> (Connection, Error)
         panic("Encountered an init status error")
     }
 
-    message_buffer: [noise.MAX_STEP_MSG_SIZE]u8
+    message_buffer: [150]u8
     message := message_buffer[:]
-    decrypt_buffer : [noise.MAX_STEP_MSG_SIZE]u8
+    decrypt_buffer : [150]u8
     _, write_status := noise.handshake_write_message(&handshakestate, nil, dst = message)
     if write_status != .Handshake_Pending {
         fmt.println("write status: ", write_status)
@@ -54,11 +54,6 @@ initiate_connection :: proc(server_address: net.Endpoint) -> (Connection, Error)
     _, read_status := noise.handshake_read_message(&handshakestate, message, dst = decrypt_buffer[:])
 
     fmt.println(read_status)
-
-    // slice.zero(message)
-    // _, write_status = noise.handshake_write_message(&handshakestate, nil, dst = message)
-
-    // send_error = send_message(socket, message); if send_error != .none { panic("SEND ERROR") };
 
     if handshakestate.status == .Handshake_Complete {
         cipherstates : noise.Cipher_States
@@ -86,9 +81,9 @@ establish_connection :: proc(socket: net.TCP_Socket, peer: net.Endpoint) -> (Con
     if init_error != .Ok {
         panic("FAILED TO INIT HANDSHAKESTATE")
     }
-    message_buffer : [noise.MAX_STEP_MSG_SIZE]u8
+    message_buffer : [150]u8
     message := message_buffer[:]
-    decryption_buffer : [noise.MAX_STEP_MSG_SIZE]u8
+    decryption_buffer : [150]u8
     bytes_read, recv_error := receive_message(socket, message[:])
 
     _, read_status := noise.handshake_read_message(&handshakestate, message[:], dst = decryption_buffer[:])
