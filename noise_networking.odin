@@ -266,12 +266,14 @@ main :: proc() {
             decrypted_message, recv_error := receive_and_decrypt(&connection, dst[:])
             hash_context : hash.Context
             fmt.println("test data start: ", test_data[:20])
-            fmt.println("test data middle: ", test_data[500_000:][:20])
-            fmt.println("test data end: ", test_data[len(test_data) - 20:])
-
             fmt.println("decrypted message start: ", decrypted_message[:20])
+            fmt.println()
+            fmt.println("test data middle: ", test_data[500_000:][:20])
             fmt.println("decrypted message middle: ", decrypted_message[500_000:][:20])
+            fmt.println()
+            fmt.println("test data end: ", test_data[len(test_data) - 20:])
             fmt.println("decrypted message end: ", decrypted_message[len(decrypted_message) - 20:])
+
             
             assert(slice.equal(decrypted_message, test_data))
             server_should_run = false
