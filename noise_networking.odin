@@ -47,13 +47,15 @@ initiate_connection_all_the_way :: proc(endpoint: net.Endpoint, protocol := DEFA
     }
 
     handshake_status : noise.Status
-    input_message : []u8
+    input_buffer : [noise.MAX_STEP_MSG_SIZE]u8
+    input_message := input_buffer[:]
     cipherstates : noise.Cipher_States
-    output_message: []u8
-    message_from: []u8
+    output_buffer : [noise.MAX_STEP_MSG_SIZE]u8
+    output_message := output_buffer[:]
+    // message_from: []u8
     recv_error : net.TCP_Recv_Error
     for handshake_status != .Handshake_Complete {
-        output_message, message_from, handshake_status = noise.handshake_initiator_step(&handshakestate, input_message)
+        _, _, handshake_status = noise.handshake_initiator_step(&handshakestate, input_message, payload = nil, dst = output_message)
         fmt.println(handshake_status)
         fmt.println("HERE")
         if handshake_status == .Handshake_Complete {
@@ -69,7 +71,7 @@ initiate_connection_all_the_way :: proc(endpoint: net.Endpoint, protocol := DEFA
         if send_status != .ok {
             return {}, send_status
         }
-        input_message, recv_error = read_length_prefixed(socket, 0)
+        recv_error = read_length_prefixed(socket, input_message)
         fmt.println("input_message: ", input_message)
         if recv_error != .None {
             return {}, .recv_error
@@ -162,7 +164,8 @@ initiate_connection_step :: proc(handshakestate: ^noise.Handshake_State, socket:
 establish_connection_step :: proc(handshakestate: ^noise.Handshake_State, socket: net.TCP_Socket, peer: net.Endpoint) -> (Connection, ConnectionStatus) {
     connection : Connection
     
-    input_message, recv_error := read_length_prefixed(socket, 0)
+    dst: [noise.MAX_STEP_MSG_SIZE]u8
+    input_message,recv_error := read_length_prefixed(socket, dst[:])
     if len(input_message) == 0 {
         return {},.nil_message_read
     }
@@ -422,12 +425,12 @@ alt_receive_data :: proc(connection: ^Connection, dst: []u8, expected_len: u64 =
 
 // Returns data and the nonce used to encrypt that particular data packet
 receive_data :: proc(connection : ^Connection, ad: []u8 = nil, expected_len := -1, dst: []u8 = nil, allocator := context.allocator) -> ([]u8, u64, ConnectionStatus) {
-    data, status := read_length_prefixed(connection.socket, expected_len, dst = dst, allocator = allocator)
+    data, status := read_length_prefixed(connection.socket, dst)
     if data == nil && dst != nil {
         data = dst
     }
     if status != .None {
-        fmt.println("Reiceived tcp error: ", status)
+        fmt.println("Received tcp error: ", status)
         panic("couldn't receive")
     }
     fmt.println("Data: ", data)
@@ -460,7 +463,7 @@ send_length_prefixed :: proc(socket: net.TCP_Socket, message: []u8) -> Connectio
 }
 
 // Strips the length prefix from the data packet
-read_length_prefixed :: proc(socket: net.TCP_Socket, max_len: int = 0, dst: []u8 = nil, allocator := context.allocator) -> ([]u8, net.TCP_Recv_Error) {
+read_length_prefixed :: proc(socket: net.TCP_Socket, dst: []u8) -> (net.TCP_Recv_Error) {
     length : [8]u8
     bytes_received, status := net.recv_tcp(socket, length[:])
     fmt.println("Bytes received: ", bytes_received)
@@ -468,14 +471,11 @@ read_length_prefixed :: proc(socket: net.TCP_Socket, max_len: int = 0, dst: []u8
         panic("AAAAAAA")
     }
     data_len, _ := endian.get_u64(length[:], .Little)
-    fmt.println("data_len : ", data_len)
-    fmt.println("max_len: ", max_len)
-    if int(data_len) > max_len {
-        if max_len > 0 {
-            return nil, .Invalid_Argument
-        }
+
+    if data_len > u64(len(dst)) {
+        return .Insufficient_Resources
     }
-    fmt.println("Data len: ", data_len)
+
     result: []u8
     if dst == nil {
         result = make([]u8, data_len)
@@ -492,7 +492,7 @@ read_length_prefixed :: proc(socket: net.TCP_Socket, max_len: int = 0, dst: []u8
         // time.sleep(time.Second)
     }
 
-    return result, status
+    return status
 }
 
 from_le_bytes :: proc(slice: []u8) -> int {
