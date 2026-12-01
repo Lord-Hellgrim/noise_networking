@@ -144,6 +144,7 @@ encrypt_and_send :: proc(connection: ^Connection, plaintext_data: []u8) -> Error
         total_sent += packet_size
     }
 
+    
 
     return send_error
 }
