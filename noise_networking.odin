@@ -141,7 +141,6 @@ encrypt_and_send :: proc(connection: ^Connection, plaintext_data: []u8) -> Error
         sealed_message, status := noise.seal_message(&connection.cipherstates, nil, plaintext_data[total_sent:total_sent + packet_size], allocator = arena)
         fmt.println("seal_message status: ", status)
         send_error = send_message(connection.socket, sealed_message)
-        fmt.println("sent message: ", sealed_message)
         total_sent += packet_size
     }
 
@@ -163,6 +162,9 @@ receive_and_decrypt :: proc(connection: ^Connection, dst: []u8, allocator := con
     defer delete(recv_buffer)
     for i in 0..<number_of_packets {
         bytes_read, recv_status := receive_message(connection.socket, recv_buffer)
+        if bytes_read == 0 {
+            panic("READ 0 bytes during recv loop")
+        }
         fmt.println("bytes read this loop: ", bytes_read)
         fmt.println("received message: ", recv_buffer[:bytes_read])
         _, open_status := noise.open_message(
