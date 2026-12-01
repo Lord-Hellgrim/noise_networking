@@ -163,7 +163,7 @@ receive_and_decrypt :: proc(connection: ^Connection, dst: []u8, allocator := con
         total_pointer += bytes_read - noise.TAG_SIZE
     }
 
-    return total_message, .none
+    return total_message[:total_pointer], .none
     
 }
 
