@@ -139,9 +139,9 @@ encrypt_and_send :: proc(connection: ^Connection, plaintext_data: []u8) -> Error
     for total_sent < len(plaintext_data) {
         free_all(arena)
         packet_size := min(noise.MAX_PACKET_SIZE-noise.TAG_SIZE, len(plaintext_data) - total_sent)
+        fmt.println("start of current_message: ", plaintext_data[total_sent:total_sent + packet_size])
         sealed_message, status := noise.seal_message(&connection.cipherstates, nil, plaintext_data[total_sent:total_sent + packet_size], allocator = arena)
         fmt.println("seal_message status: ", status)
-        fmt.println("start of current_message: ", sealed_message[:20])
         send_error = send_message(connection.socket, sealed_message)
         total_sent += packet_size
     }
@@ -167,7 +167,6 @@ receive_and_decrypt :: proc(connection: ^Connection, allocator := context.alloca
         if bytes_read == 0 {
             panic("READ 0 bytes during recv loop")
         }
-        fmt.println("start of current message: ", recv_buffer[:20])
         // fmt.println("bytes read this loop: ", bytes_read)
         _, open_status := noise.open_message(
             &connection.cipherstates, 
@@ -176,6 +175,7 @@ receive_and_decrypt :: proc(connection: ^Connection, allocator := context.alloca
             dst = total_message[total_pointer:][:bytes_read - noise.TAG_SIZE]
         )
         fmt.println("open status", open_status)
+        fmt.println("start of current message: ", total_message[total_pointer:][:bytes_read - noise.TAG_SIZE])
         total_pointer += bytes_read - noise.TAG_SIZE
     }
 
@@ -193,7 +193,7 @@ send_message :: proc(socket: net.TCP_Socket, message: []u8) -> Error {
         return .send_error
     }
     bytes_written, error = net.send_tcp(socket, message)
-    fmt.println("bytes written: ", bytes_written)
+    // fmt.println("bytes written: ", bytes_written)
     if error != .None {
         return .send_error
     }
