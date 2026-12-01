@@ -34,6 +34,7 @@ initiate_connection :: proc(server_address: net.Endpoint) -> (Connection, Error)
 
     handshakestate : noise.Handshake_State
     init_status := noise.handshake_init(&handshakestate, true, nil, nil, nil, DEFAULT_PROTOCOL_STRING, psk = nil)
+    handshakestate.status = .Ok
     fmt.println(handshakestate)
     if init_status != .Ok {
         fmt.println("Init_status: ", init_status)
@@ -54,12 +55,14 @@ initiate_connection :: proc(server_address: net.Endpoint) -> (Connection, Error)
 
     _, read_status := noise.handshake_read_message(&handshakestate, message, dst = decrypt_buffer[:])
 
-    slice.zero(message)
-    _, write_status = noise.handshake_write_message(&handshakestate, nil, dst = message)
+    fmt.println(read_status)
 
-    send_error = send_message(socket, message); if send_error != .none { panic("SEND ERROR") };
+    // slice.zero(message)
+    // _, write_status = noise.handshake_write_message(&handshakestate, nil, dst = message)
 
-    if write_status == .Handshake_Complete {
+    // send_error = send_message(socket, message); if send_error != .none { panic("SEND ERROR") };
+
+    if read_status == .Handshake_Complete {
         cipherstates : noise.Cipher_States
         split_status := noise.handshake_split(&handshakestate, &cipherstates)
         if split_status != .Ok {
@@ -95,13 +98,7 @@ establish_connection :: proc(socket: net.TCP_Socket, peer: net.Endpoint) -> (Con
     slice.zero(message)
     _, write_status := noise.handshake_write_message(&handshakestate, nil, dst = message)
     
-
     send_error := send_message(socket, message); if send_error != .none { panic("SEND ERROR") };
-
-    slice.zero(message)
-    bytes_read, recv_error = receive_message(socket, message[:])
-
-    _, read_status = noise.handshake_read_message(&handshakestate, message[:], dst = decryption_buffer[:])
 
     if read_status == .Handshake_Complete {
         cipherstates : noise.Cipher_States
