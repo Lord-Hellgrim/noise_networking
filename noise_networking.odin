@@ -34,8 +34,6 @@ initiate_connection :: proc(server_address: net.Endpoint) -> (Connection, Error)
 
     handshakestate : noise.Handshake_State
     init_status := noise.handshake_init(&handshakestate, true, nil, nil, nil, DEFAULT_PROTOCOL_STRING, psk = nil)
-    handshakestate.status = .Ok
-    fmt.println(handshakestate)
     if init_status != .Ok {
         fmt.println("Init_status: ", init_status)
         panic("Encountered an init status error")
@@ -62,7 +60,7 @@ initiate_connection :: proc(server_address: net.Endpoint) -> (Connection, Error)
 
     // send_error = send_message(socket, message); if send_error != .none { panic("SEND ERROR") };
 
-    if read_status == .Handshake_Complete {
+    if handshakestate.status == .Handshake_Complete {
         cipherstates : noise.Cipher_States
         split_status := noise.handshake_split(&handshakestate, &cipherstates)
         if split_status != .Ok {
@@ -100,7 +98,7 @@ establish_connection :: proc(socket: net.TCP_Socket, peer: net.Endpoint) -> (Con
     
     send_error := send_message(socket, message); if send_error != .none { panic("SEND ERROR") };
 
-    if read_status == .Handshake_Complete {
+    if handshakestate.status == .Handshake_Complete {
         cipherstates : noise.Cipher_States
         split_status := noise.handshake_split(&handshakestate, &cipherstates)
         if split_status != .Ok {
