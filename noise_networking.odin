@@ -158,7 +158,7 @@ receive_and_decrypt :: proc(connection: ^Connection, dst: []u8, allocator := con
     total_message := make([]u8, number_of_packets * noise.MAX_PACKET_SIZE)
     total_pointer := 0
 
-    recv_buffer := make([]u8, noise.MAX_PACKET_SIZE*2)
+    recv_buffer := make([]u8, noise.MAX_PACKET_SIZE)
     defer delete(recv_buffer)
     for i in 0..<number_of_packets {
         bytes_read, recv_status := receive_message(connection.socket, recv_buffer)
