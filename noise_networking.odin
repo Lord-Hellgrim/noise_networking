@@ -174,6 +174,7 @@ send_message :: proc(socket: net.TCP_Socket, message: []u8) -> Error {
         return .send_error
     }
     bytes_written, error = net.send_tcp(socket, message)
+    fmt.println("bytes written: ", bytes_written)
     if error != .None {
         return .send_error
     }
