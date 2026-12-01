@@ -43,7 +43,7 @@ initiate_connection :: proc(server_address: net.Endpoint) -> (Connection, Error)
     message := message_buffer[:]
     decrypt_buffer : [noise.MAX_STEP_MSG_SIZE]u8
     _, write_status := noise.handshake_write_message(&handshakestate, nil, dst = message)
-    if write_status != .Ok {
+    if write_status != .Handshake_Pending {
         fmt.println("write status: ", write_status)
         panic("Encountered write error")
     }
@@ -55,10 +55,6 @@ initiate_connection :: proc(server_address: net.Endpoint) -> (Connection, Error)
 
     slice.zero(message)
     _, write_status = noise.handshake_write_message(&handshakestate, nil, dst = message)
-    if write_status != .Ok {
-        fmt.println("write status: ", write_status)
-        panic("Encountered write error")
-    }
 
     send_error = send_message(socket, message); if send_error != .none { panic("SEND ERROR") };
 
@@ -96,10 +92,7 @@ establish_connection :: proc(socket: net.TCP_Socket, peer: net.Endpoint) -> (Con
 
     slice.zero(message)
     _, write_status := noise.handshake_write_message(&handshakestate, nil, dst = message)
-    if write_status != .Ok {
-        fmt.println("write status: ", write_status)
-        panic("Encountered write error")
-    }
+    
 
     send_error := send_message(socket, message); if send_error != .none { panic("SEND ERROR") };
 
@@ -264,6 +257,7 @@ main :: proc() {
             dst : [200]u8
             decrypted_message, recv_error := receive_and_decrypt(&connection, dst[:])
             fmt.println(decrypted_message)
+            server_should_run = false
         }
     }
     
