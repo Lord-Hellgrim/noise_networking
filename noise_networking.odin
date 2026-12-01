@@ -131,7 +131,7 @@ encrypt_and_send :: proc(connection: ^Connection, plaintext_data: []u8) -> Error
     for total_sent < len(plaintext_data) {
         packet_size := min(noise.MAX_PACKET_SIZE, len(plaintext_data) - total_sent)
         _, status := noise.seal_message(&connection.cipherstates, nil, plaintext_data[total_sent:total_sent + packet_size], dst = dst)
-        
+        fmt.println("seal_message status: ", status)
         send_error = send_message(connection.socket, dst[:packet_size + noise.TAG_SIZE])
         fmt.println("sent message: ", dst[:packet_size + noise.TAG_SIZE])
         total_sent += packet_size
