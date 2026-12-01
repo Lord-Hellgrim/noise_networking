@@ -137,7 +137,7 @@ encrypt_and_send :: proc(connection: ^Connection, plaintext_data: []u8) -> Error
     send_error : Error
     for total_sent < len(plaintext_data) {
         free_all(arena)
-        packet_size := min(noise.MAX_PACKET_SIZE, len(plaintext_data) - total_sent)
+        packet_size := min(noise.MAX_PACKET_SIZE-noise.TAG_SIZE, len(plaintext_data) - total_sent)
         sealed_message, status := noise.seal_message(&connection.cipherstates, nil, plaintext_data[total_sent:total_sent + packet_size], allocator = arena)
         fmt.println("seal_message status: ", status)
         send_error = send_message(connection.socket, sealed_message)
