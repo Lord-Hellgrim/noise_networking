@@ -157,7 +157,7 @@ receive_and_decrypt :: proc(connection: ^Connection, dst: []u8, allocator := con
             &connection.cipherstates, 
             nil, 
             recv_buffer[:bytes_read], 
-            dst = total_message[total_pointer:]
+            dst = total_message[total_pointer:total_pointer+bytes_read - noise.TAG_SIZE]
         )
         fmt.println("open status", open_status)
         total_pointer += bytes_read - noise.TAG_SIZE
