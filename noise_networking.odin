@@ -246,7 +246,7 @@ make_test_data :: proc(seed: int, data_size: int) -> []u8 {
 
 main :: proc() {
 
-    test_data := make_test_data(1, 1_000_000)
+    test_data := make_test_data(745272, 1_000_000)
 
     when ODIN_OS == .Windows {
         server_address, parsed_correctly := net.parse_endpoint("127.0.0.1:3005")
