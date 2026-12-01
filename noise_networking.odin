@@ -260,7 +260,7 @@ main :: proc() {
             socket, peer, accept_error := net.accept_tcp(listener)
             fmt.println("Connection accepted")
             connection, connection_status := establish_connection(socket, peer)
-            dst : [1_001_000]u8
+            dst := make([]u8, 1_001_000)
             decrypted_message, recv_error := receive_and_decrypt(&connection, dst[:])
             assert(slice.equal(decrypted_message, test_data))
             server_should_run = false
