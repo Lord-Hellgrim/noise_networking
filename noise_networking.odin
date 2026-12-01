@@ -168,7 +168,7 @@ receive_and_decrypt :: proc(connection: ^Connection, allocator := context.alloca
             panic("READ 0 bytes during recv loop")
         }
         fmt.println("start of current message: ", recv_buffer[:20])
-        fmt.println("bytes read this loop: ", bytes_read)
+        // fmt.println("bytes read this loop: ", bytes_read)
         _, open_status := noise.open_message(
             &connection.cipherstates, 
             nil, 
@@ -217,7 +217,7 @@ receive_message :: proc(socket: net.TCP_Socket, dst: []u8) -> (int, Error) {
     bytes_read = 0
     for u64(bytes_read) < message_len {
         new_bytes, loop_error := net.recv_tcp(socket, dst[bytes_read:])
-        fmt.println("new bytes read: ", new_bytes)
+        // fmt.println("new bytes read: ", new_bytes)
         bytes_read += new_bytes
         if loop_error != .None {
             return bytes_read, .recv_error
