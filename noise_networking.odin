@@ -139,7 +139,7 @@ encrypt_and_send :: proc(connection: ^Connection, plaintext_data: []u8) -> Error
     for total_sent < len(plaintext_data) {
         free_all(arena)
         packet_size := min(noise.MAX_PACKET_SIZE-noise.TAG_SIZE, len(plaintext_data) - total_sent)
-        fmt.println("start of current_message: ", plaintext_data[total_sent:total_sent + packet_size])
+        fmt.println("start of current_message: ", plaintext_data[total_sent:total_sent + 20])
         sealed_message, status := noise.seal_message(&connection.cipherstates, nil, plaintext_data[total_sent:total_sent + packet_size], allocator = arena)
         fmt.println("seal_message status: ", status)
         send_error = send_message(connection.socket, sealed_message)
@@ -175,7 +175,7 @@ receive_and_decrypt :: proc(connection: ^Connection, allocator := context.alloca
             dst = total_message[total_pointer:][:bytes_read - noise.TAG_SIZE]
         )
         fmt.println("open status", open_status)
-        fmt.println("start of current message: ", total_message[total_pointer:][:bytes_read - noise.TAG_SIZE])
+        fmt.println("start of current message: ", total_message[total_pointer:][:20])
         total_pointer += bytes_read - noise.TAG_SIZE
     }
 
