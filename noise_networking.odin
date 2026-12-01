@@ -167,6 +167,7 @@ receive_and_decrypt :: proc(connection: ^Connection, allocator := context.alloca
         if bytes_read == 0 {
             panic("READ 0 bytes during recv loop")
         }
+        fmt.println("start of current message: ", recv_buffer[:20])
         fmt.println("bytes read this loop: ", bytes_read)
         _, open_status := noise.open_message(
             &connection.cipherstates, 
@@ -175,7 +176,6 @@ receive_and_decrypt :: proc(connection: ^Connection, allocator := context.alloca
             dst = total_message[total_pointer:][:bytes_read - noise.TAG_SIZE]
         )
         fmt.println("open status", open_status)
-        fmt.println("start of current message: ", total_message[total_pointer:][:20])
         total_pointer += bytes_read - noise.TAG_SIZE
     }
 
