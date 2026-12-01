@@ -171,7 +171,6 @@ receive_and_decrypt :: proc(connection: ^Connection, dst: []u8, allocator := con
         total_pointer += bytes_read - noise.TAG_SIZE
     }
 
-
     return total_message, .none
     
 }
@@ -223,5 +222,49 @@ receive_message :: proc(socket: net.TCP_Socket, dst: []u8) -> (int, Error) {
 
 
 main :: proc() {
+    when ODIN_OS == .Windows {
+        server_address, parsed_correctly := net.parse_endpoint("127.0.0.1:3005")
+        if !parsed_correctly {
+            panic("Couldn't parse endpoint address")
+        }
+        connection, connection_error := initiate_connection(server_address)
+        fmt.println(connection)
+        if connection_error != .none {
+            panic("CONNECTION ERROR")
+        }
+
+        test_data :[110]u8 = {
+            1,2,3,4,5,6,7,8,9,0,
+            1,2,3,4,5,6,7,8,9,0,
+            1,2,3,4,5,6,7,8,9,0,
+            1,2,3,4,5,6,7,8,9,0,
+            1,2,3,4,5,6,7,8,9,0,
+            1,2,3,4,5,6,7,8,9,0,
+            1,2,3,4,5,6,7,8,9,0,
+            1,2,3,4,5,6,7,8,9,0,
+            1,2,3,4,5,6,7,8,9,0,
+            1,2,3,4,5,6,7,8,9,0,
+            1,2,3,4,5,6,7,8,9,0,
+        }
+
+        encrypt_and_send(&connection, test_data[:])
+    }
+
+    when ODIN_OS == .Linux {
+        server_address, parsed_correctly := net.parse_endpoint("127.0.0.1:3005")
+        if !parsed_correctly {
+            panic("Couldn't parse endpoint address")
+        }
+        listener, listen_error := net.listen_tcp(server_address)
+        
+        server_should_run := true
+        for server_should_run {
+            socket, peer, accept_error := net.accept_tcp(listener)
+            connection, connection_status := establish_connection(socket, peer)
+            dst : [200]u8
+            decrypted_message, recv_error := receive_and_decrypt(&connection, dst[:])
+            fmt.println(decrypted_message)
+        }
+    }
     
 }
