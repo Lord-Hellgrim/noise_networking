@@ -151,7 +151,6 @@ receive_and_decrypt :: proc(connection: ^Connection, dst: []u8, allocator := con
     recv_buffer := make([]u8, noise.MAX_PACKET_SIZE*2)
     for i in 0..<number_of_packets {
         bytes_read, recv_status := receive_message(connection.socket, recv_buffer)
-        fmt.println("bytes_read in loop round %v: %v", i,  bytes_read)
         _, open_status := noise.open_message(
             &connection.cipherstates, 
             nil, 
@@ -198,6 +197,7 @@ receive_message :: proc(socket: net.TCP_Socket, dst: []u8) -> (int, Error) {
     bytes_read = 0
     for u64(bytes_read) < message_len {
         new_bytes, loop_error := net.recv_tcp(socket, dst[bytes_read:])
+        fmt.println("new bytes read: ", new_bytes)
         bytes_read += new_bytes
         if loop_error != .None {
             return bytes_read, .recv_error
