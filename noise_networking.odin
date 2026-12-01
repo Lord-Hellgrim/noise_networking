@@ -232,11 +232,21 @@ receive_message :: proc(socket: net.TCP_Socket, dst: []u8) -> (int, Error) {
     return bytes_read, .none
 }
 
+make_test_data :: proc(seed: int, data_size: int) -> []u8 {
+    x := seed
+    data := make([]u8, data_size)
+    for i in 0..<len(data) {
+        x = (x * 654546877654 + 8351) % 255
+        data[i] = u8(x)
+    }
+
+    return data
+}
+
 
 main :: proc() {
 
-    test_data := make([]u8, 1_000_000)
-    crypto.rand_bytes(test_data)
+    test_data := make_test_data(1, 1_000_000)
 
     when ODIN_OS == .Windows {
         server_address, parsed_correctly := net.parse_endpoint("127.0.0.1:3005")
@@ -266,7 +276,7 @@ main :: proc() {
             connection, connection_status := establish_connection(socket, peer)
             fmt.println(connection)
             decrypted_message, recv_error := receive_and_decrypt(&connection)
-            hash_context : hash.Context
+
             fmt.println("test data start: ", test_data[:20])
             fmt.println("decrypted start: ", decrypted_message[:20])
             fmt.println()
