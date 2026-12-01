@@ -262,6 +262,7 @@ main :: proc() {
             socket, peer, accept_error := net.accept_tcp(listener)
             fmt.println("Connection accepted")
             connection, connection_status := establish_connection(socket, peer)
+            fmt.println(connection)
             dst := make([]u8, 1_001_000)
             decrypted_message, recv_error := receive_and_decrypt(&connection, dst[:])
             hash_context : hash.Context
