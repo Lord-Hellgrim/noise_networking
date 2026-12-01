@@ -203,6 +203,8 @@ receive_message :: proc(socket: net.TCP_Socket, dst: []u8) -> (int, Error) {
         }
     }
     if u64(bytes_read) > message_len {
+        fmt.println("Bytes read: ", bytes_read)
+        fmt.println("Message len: ", message_len)
         panic("Bytes have overflowed buffer somehow. PANIC ABORT!!")
     }
 
