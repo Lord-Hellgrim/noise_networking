@@ -288,7 +288,7 @@ main :: proc() {
         encrypt_and_send(&connection, test_data[:], allocator = context.allocator)
     }
 
-    when ODIN_OS == .Windows {
+    when ODIN_OS == .Linux {
         linux_server_address, linux_parsed_correctly := net.parse_endpoint("127.0.0.1:3005")
         if !linux_parsed_correctly {
             panic("Couldn't parse endpoint address")
