@@ -235,6 +235,7 @@ receive_message :: proc(socket: net.TCP_Socket, dst: []u8) -> (int, Error) {
         return 0, .recv_error
     }
 
+    
     message_len, _ := endian.get_u64(len_buffer[:], .Little)
     if message_len > u64(len(dst)) {
         return 0, .recv_error
