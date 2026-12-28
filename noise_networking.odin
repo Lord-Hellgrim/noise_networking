@@ -107,42 +107,36 @@ establish_connection :: proc(socket: net.TCP_Socket, peer: net.Endpoint, s: ^ecd
         output_message, payload, status := noise.handshake_responder_step(&handshakestate, input_message, allocator = allocator)
         defer delete(output_message, allocator = allocator)
         defer mem.zero_explicit(raw_data(output_message), len(output_message))
-        #partial switch status {
-            case .Handshake_Pending: {
-                final_status = status
-                send_error := send_message(socket, output_message); if send_error != .none { return {}, .Handshake_Failed };
+        if status == .Handshake_Pending {
+            final_status = status
+            send_error := send_message(socket, output_message); if send_error != .none { return {}, .Handshake_Failed };
+        }
+        else if status == .Handshake_Complete {
+            cipherstates : noise.Cipher_States
+            split_status := noise.handshake_split(&handshakestate, &cipherstates)
+            if split_status != .Ok {
+                return {}, split_status
+            } else {
+                connection := Connection {
+                    socket = socket,
+                    cipherstates = cipherstates,
+                    peer = peer,
+                }
+                return connection, .Ok
             }
-            case .Handshake_Complete: {
-                break
-            }
-            case: {
-                net.close(socket)
-                mem.zero_explicit(&handshakestate, size_of(noise.Handshake_State))
-                return {}, status
-            }
+        }
+        else {
+            net.close(socket)
+            mem.zero_explicit(&handshakestate, size_of(noise.Handshake_State))
+            return {}, status
         }
     }
 
+    mem.zero_explicit(&handshakestate, size_of(noise.Handshake_State))
+    return {}, .Handshake_Failed
 
 
-    if handshakestate.status == .Handshake_Complete {
-        cipherstates : noise.Cipher_States
-        split_status := noise.handshake_split(&handshakestate, &cipherstates)
-        if split_status != .Ok {
-            return {}, split_status
-        } else {
-            connection := Connection {
-                socket = socket,
-                cipherstates = cipherstates,
-                peer = peer,
-            }
-            return connection, .Ok
-        }
-    } else {
-        return {}, final_status
-    }
 
-    return {}, .Ok
 }
 
 destroy_connection :: proc(connection: ^Connection) {
