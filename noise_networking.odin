@@ -102,6 +102,7 @@ establish_connection :: proc(socket: net.TCP_Socket, peer: net.Endpoint, s: ecdh
     message := message_buffer[:]
 
     for i in 0..<6 {
+        fmt.println("loop nr: ", i)
         bytes_read, recv_error := receive_message(socket, message[:])
         input_message := message[:bytes_read]
         fmt.println("message: ", input_message)
