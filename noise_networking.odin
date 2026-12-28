@@ -94,16 +94,23 @@ establish_connection :: proc(socket: net.TCP_Socket, peer: net.Endpoint, allocat
     message_buffer : [150]u8
     message := message_buffer[:]
     decryption_buffer : [150]u8
-    bytes_read, recv_error := receive_message(socket, message[:])
-    fmt.println("first message: ", message[:bytes_read])
-    _, read_status := noise.handshake_read_message(&handshakestate, message[:bytes_read], dst = decryption_buffer[:], allocator = allocator)
 
-    slice.zero(message)
-    new_message, write_status := noise.handshake_write_message(&handshakestate, nil, allocator = allocator)
-    
-    send_error := send_message(socket, new_message); if send_error != .none { panic("SEND ERROR") };
-    fmt.println(new_message)
-    delete(new_message, allocator = allocator)
+    for i in 0..<6 {
+        bytes_read, recv_error := receive_message(socket, message[:])
+        input_message := message[:bytes_read]
+        fmt.println("message: ", input_message)
+        output_message, payload, status := noise.handshake_responder_step(&handshakestate, input_message, allocator = allocator)
+        
+        send_error := send_message(socket, output_message); if send_error != .none { panic("SEND ERROR") };
+        fmt.println(output_message)
+        delete(output_message, allocator = allocator)
+
+        if status == .Handshake_Complete {
+            break
+        }
+    }
+
+
 
     if handshakestate.status == .Handshake_Complete {
         cipherstates : noise.Cipher_States
@@ -192,7 +199,7 @@ receive_and_decrypt :: proc(connection: ^Connection, allocator := context.alloca
 send_message :: proc(socket: net.TCP_Socket, message: []u8) -> Error {
     
     if message == nil {
-        
+
         return .none
     }
 
