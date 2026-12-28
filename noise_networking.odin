@@ -288,12 +288,12 @@ main :: proc() {
         encrypt_and_send(&connection, test_data[:], allocator = context.allocator)
     }
 
-    when ODIN_OS == .Linux {
+    when ODIN_OS == .Windows {
         linux_server_address, linux_parsed_correctly := net.parse_endpoint("127.0.0.1:3005")
         if !linux_parsed_correctly {
             panic("Couldn't parse endpoint address")
         }
-        listener, listen_error := net.listen_tcp(server_address)
+        listener, listen_error := net.listen_tcp(linux_server_address)
         fmt.println("Server running...")
         s := new(ecdh.Private_Key, allocator = context.allocator)
         defer free(s, allocator = context.allocator)
