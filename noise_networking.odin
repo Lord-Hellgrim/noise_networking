@@ -57,6 +57,7 @@ initiate_connection :: proc(server_address: net.Endpoint, allocator := context.a
         message, payload, write_status := noise.handshake_initiator_step(&handshakestate, input_message, allocator = allocator)
         fmt.println("handshake status: ", write_status)
         send_error := send_message(socket, message); if send_error != .none { return {}, .send_error };
+        fmt.println("loop number: ", i)
         fmt.println("message: ", message)
         delete(message, allocator = allocator)
         if write_status == .Handshake_Complete {
@@ -64,7 +65,6 @@ initiate_connection :: proc(server_address: net.Endpoint, allocator := context.a
         }
         recv_buffer: [150]u8
         bytes_read, recv_error := receive_message(socket, recv_buffer[:]); if recv_error != .none { return {}, .send_error };
-        fmt.println(recv_buffer[:bytes_read])
         input_message = recv_buffer[:bytes_read]
         
     }
@@ -111,7 +111,6 @@ establish_connection :: proc(socket: net.TCP_Socket, peer: net.Endpoint, s: ^ecd
             case .Handshake_Pending: {
                 final_status = status
                 send_error := send_message(socket, output_message); if send_error != .none { return {}, .Handshake_Failed };
-                fmt.println(output_message)
             }
             case .Handshake_Complete: {
                 break
@@ -171,9 +170,9 @@ encrypt_and_send :: proc(connection: ^Connection, plaintext_data: []u8, allocato
     for total_sent < len(plaintext_data) {
         free_all(arena)
         packet_size := min(noise.MAX_PACKET_SIZE-noise.TAG_SIZE, len(plaintext_data) - total_sent)
-        fmt.println("start of current_message: ", plaintext_data[total_sent:total_sent + 20])
+        // fmt.println("start of current_message: ", plaintext_data[total_sent:total_sent + 20])
         sealed_message, status := noise.seal_message(&connection.cipherstates, nil, plaintext_data[total_sent:total_sent + packet_size], allocator = arena)
-        fmt.println("seal_message status: ", status)
+        // fmt.println("seal_message status: ", status)
         send_error = send_message(connection.socket, sealed_message)
         if send_error != .none {
             return .send_error
