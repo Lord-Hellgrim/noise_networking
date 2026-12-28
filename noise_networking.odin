@@ -98,9 +98,8 @@ establish_connection :: proc(socket: net.TCP_Socket, peer: net.Endpoint, s: ecdh
     if init_error != .Ok {
         panic("FAILED TO INIT HANDSHAKESTATE")
     }
-    message_buffer : [150]u8
+    message_buffer : [300]u8
     message := message_buffer[:]
-    decryption_buffer : [150]u8
 
     for i in 0..<6 {
         bytes_read, recv_error := receive_message(socket, message[:])
