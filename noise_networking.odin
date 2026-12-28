@@ -19,6 +19,7 @@ Error :: enum {
     send_error,
     recv_error,
     split_error,
+    initiation_error,
 }
 
 Connection :: struct {
@@ -28,6 +29,7 @@ Connection :: struct {
 }
 
 
+// Always use a zeroing allocator when calling this function. Delete calls should zero freed memory.
 initiate_connection :: proc(server_address: net.Endpoint, allocator := context.allocator) -> (Connection, Error) {
 
     socket, dial_error := net.dial_tcp(server_address)
@@ -45,24 +47,23 @@ initiate_connection :: proc(server_address: net.Endpoint, allocator := context.a
 
     decrypt_buffer : [150]u8
 
-
-
-    message, write_status := noise.handshake_write_message(&handshakestate, nil, allocator = allocator)
-    if write_status != .Handshake_Pending {
-        fmt.println("write status: ", write_status)
-        panic("Encountered write error")
+    input_message : []u8 = nil
+    for i in 0..<6 {
+        
+        message, payload, write_status := noise.handshake_initiator_step(&handshakestate, input_message, allocator = allocator)
+        fmt.println("handshake status: ", write_status)
+        send_error := send_message(socket, message); if send_error != .none { panic("SEND ERROR") };
+        fmt.println("message: ", message)
+        delete(message, allocator = allocator)
+        if write_status == .Handshake_Complete {
+            break
+        }
+        recv_buffer: [150]u8
+        bytes_read, recv_error := receive_message(socket, recv_buffer[:]); if recv_error != .none { panic("RECV ERROR") };
+        fmt.println(recv_buffer[:bytes_read])
+        input_message = recv_buffer[:bytes_read]
+        
     }
-    send_error := send_message(socket, message); if send_error != .none { panic("SEND ERROR") };
-    fmt.println("first message: ", message)
-    delete(message, allocator = allocator)
-    
-    recv_buffer: [150]u8
-    bytes_read, recv_error := receive_message(socket, recv_buffer[:]); if recv_error != .none { panic("RECV ERROR") };
-    fmt.println(recv_buffer[:bytes_read])
-
-    _, read_status := noise.handshake_read_message(&handshakestate, recv_buffer[:bytes_read], dst = decrypt_buffer[:], allocator = allocator)
-
-    fmt.println(read_status)
 
     if handshakestate.status == .Handshake_Complete {
         cipherstates : noise.Cipher_States
@@ -78,7 +79,7 @@ initiate_connection :: proc(server_address: net.Endpoint, allocator := context.a
             return connection, .none
         }
     } else {
-        panic("HANDSHAKE INCOMPLETE AFTER WRITE READ WRITE!!!")
+        return {}, .initiation_error
     }
 }
 
@@ -190,6 +191,11 @@ receive_and_decrypt :: proc(connection: ^Connection, allocator := context.alloca
 
 send_message :: proc(socket: net.TCP_Socket, message: []u8) -> Error {
     
+    if message == nil {
+        
+        return .none
+    }
+
     message_len_as_bytes : [8]u8
     endian.put_u64(message_len_as_bytes[:], .Little, u64(len(message)))
     
