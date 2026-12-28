@@ -242,7 +242,7 @@ receive_message :: proc(socket: net.TCP_Socket, dst: []u8) -> (int, Error) {
 
     bytes_read = 0
     for u64(bytes_read) < message_len {
-        new_bytes, loop_error := net.recv_tcp(socket, dst[bytes_read:])
+        new_bytes, loop_error := net.recv_tcp(socket, dst[bytes_read:message_len])
         // fmt.println("new bytes read: ", new_bytes)
         bytes_read += new_bytes
         if loop_error != .None {
