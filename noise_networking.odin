@@ -289,20 +289,20 @@ main :: proc() {
     }
 
     when ODIN_OS == .Linux {
-        server_address, parsed_correctly := net.parse_endpoint("127.0.0.1:3005")
-        if !parsed_correctly {
+        linux_server_address, linux_parsed_correctly := net.parse_endpoint("127.0.0.1:3005")
+        if !linux_parsed_correctly {
             panic("Couldn't parse endpoint address")
         }
         listener, listen_error := net.listen_tcp(server_address)
         fmt.println("Server running...")
-        s := new(ecdh.Private_Key, allocator = allocator)
-        defer free(s, allocator = allocator)
+        s := new(ecdh.Private_Key, allocator = context.allocator)
+        defer free(s, allocator = context.allocator)
         blech := ecdh.private_key_generate(s, .X25519)
         server_should_run := true
         for server_should_run {
             socket, peer, accept_error := net.accept_tcp(listener)
             fmt.println("Connection accepted")
-            connection, connection_status := establish_connection(socket, peer, s, allocator = context.allocator)
+            connection, connection_status := establish_connection(socket, peer, s^, allocator = context.allocator)
             fmt.println(connection)
             decrypted_message, recv_error := receive_and_decrypt(&connection, allocator = context.allocator)
 
