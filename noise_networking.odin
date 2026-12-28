@@ -48,6 +48,8 @@ initiate_connection :: proc(server_address: net.Endpoint, allocator := context.a
     init_status := noise.handshake_init(&handshakestate, true, nil, s, nil, DEFAULT_PROTOCOL_STRING, psk = nil)
     if init_status != .Ok {
         fmt.println("Init_status: ", init_status)
+        net.close(socket)
+        noise.handshake_reset(&handshakestate)
         return {}, .initiation_error
     }
 
@@ -73,6 +75,8 @@ initiate_connection :: proc(server_address: net.Endpoint, allocator := context.a
         cipherstates : noise.Cipher_States
         split_status := noise.handshake_split(&handshakestate, &cipherstates)
         if split_status != .Ok {
+            net.close(socket)
+            noise.handshake_reset(&handshakestate)
             return {}, .split_error
         } else {
             connection := Connection {
@@ -83,6 +87,8 @@ initiate_connection :: proc(server_address: net.Endpoint, allocator := context.a
             return connection, .none
         }
     } else {
+        net.close(socket)
+        noise.handshake_reset(&handshakestate)
         return {}, .initiation_error
     }
 }
@@ -93,6 +99,8 @@ establish_connection :: proc(socket: net.TCP_Socket, peer: net.Endpoint, s: ^ecd
     init_error := noise.handshake_init(&handshakestate, false, nil, s, nil, DEFAULT_PROTOCOL_STRING, psk = nil)
     fmt.println(handshakestate)
     if init_error != .Ok {
+        net.close(socket)
+        noise.handshake_reset(&handshakestate)
         return {}, init_error
     }
     message_buffer : [150]u8
@@ -127,7 +135,7 @@ establish_connection :: proc(socket: net.TCP_Socket, peer: net.Endpoint, s: ^ecd
         }
         else {
             net.close(socket)
-            mem.zero_explicit(&handshakestate, size_of(noise.Handshake_State))
+            noise.handshake_reset(&handshakestate)
             return {}, status
         }
     }
@@ -167,12 +175,11 @@ encrypt_and_send :: proc(connection: ^Connection, plaintext_data: []u8, allocato
         // fmt.println("seal_message status: ", status)
         send_error = send_message(connection.socket, sealed_message)
         if send_error != .none {
+            destroy_connection(connection)
             return .send_error
         }
         total_sent += packet_size
     }
-
-
 
     return send_error
 }
@@ -180,6 +187,7 @@ encrypt_and_send :: proc(connection: ^Connection, plaintext_data: []u8, allocato
 receive_and_decrypt :: proc(connection: ^Connection, max_packets: u64 = 16, allocator := context.allocator) -> ([]u8, Error) {
     
     if max_packets > ABSOLUTE_MAX_PACKETS {
+        destroy_connection(connection)
         return nil, .recv_error
     }
 
@@ -189,7 +197,6 @@ receive_and_decrypt :: proc(connection: ^Connection, max_packets: u64 = 16, allo
         destroy_connection(connection)
         return nil, .recv_error
     }
-
     if bytes_read < 8 {
         destroy_connection(connection)
         return nil, .recv_error
@@ -237,16 +244,19 @@ receive_and_decrypt :: proc(connection: ^Connection, max_packets: u64 = 16, allo
 
 send_message :: proc(socket: net.TCP_Socket, message: []u8) -> Error {
     
-    if message == nil {
-
+    if len(message) == 0 {
         return .none
+    }
+
+    if len(message) > ABSOLUTE_MAX_PACKETS * noise.MAX_PACKET_SIZE {
+        return .send_error
     }
 
     message_len_as_bytes : [8]u8
     endian.put_u64(message_len_as_bytes[:], .Little, u64(len(message)))
     
     bytes_written, error := net.send_tcp(socket, message_len_as_bytes[:])
-    if error != .None {
+    if error != .None || bytes_written != 8 {
         return .send_error
     }
     bytes_written, error = net.send_tcp(socket, message)
@@ -263,26 +273,22 @@ receive_message :: proc(socket: net.TCP_Socket, dst: []u8) -> (int, Error) {
     len_buffer : [8]u8
     fmt.println("len_buffer: ", len_buffer)
     bytes_read, error := net.recv_tcp(socket, len_buffer[:])
-    if error != .None {
+    if error != .None || bytes_read < 8 {
         return 0, .recv_error
     }
 
 
     message_len, _ := endian.get_u64(len_buffer[:], .Little)
-    if message_len > u64(len(dst)) {
+    if message_len > u64(len(dst)) || message_len == 0 {
         return 0, .recv_error
     }
 
     bytes_read = 0
-    zero_bytes_read_counter := 0
     for u64(bytes_read) < message_len {
         new_bytes, loop_error := net.recv_tcp(socket, dst[bytes_read:message_len])
         // fmt.println("new bytes read: ", new_bytes)
         if new_bytes == 0 {
-            zero_bytes_read_counter += 1
-            if zero_bytes_read_counter > 10 {
-                return 0, .recv_error
-            }
+            return bytes_read, .recv_error
         }
         bytes_read += new_bytes
         if loop_error != .None {
