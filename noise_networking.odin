@@ -229,6 +229,7 @@ send_message :: proc(socket: net.TCP_Socket, message: []u8) -> Error {
 
 receive_message :: proc(socket: net.TCP_Socket, dst: []u8) -> (int, Error) {
     len_buffer : [8]u8
+    fmt.println("len_buffer: ", len_buffer)
     bytes_read, error := net.recv_tcp(socket, len_buffer[:])
     if error != .None {
         return 0, .recv_error
