@@ -134,12 +134,10 @@ establish_connection :: proc(socket: net.TCP_Socket, peer: net.Endpoint, s: ^ecd
 
     mem.zero_explicit(&handshakestate, size_of(noise.Handshake_State))
     return {}, .Handshake_Failed
-
-
-
 }
 
 destroy_connection :: proc(connection: ^Connection) {
+    noise.cipherstates_reset(&connection.cipherstates)
     net.close(connection.socket)
     mem.zero_explicit(connection, size_of(Connection))
 
@@ -153,7 +151,7 @@ encrypt_and_send :: proc(connection: ^Connection, plaintext_data: []u8, allocato
     endian.put_u64(number_of_packets_as_bytes[:], .Little, u64(number_of_packets))
     net.send_tcp(connection.socket, number_of_packets_as_bytes[:])
 
-    recv_buffer := make([]u8, noise.MAX_PACKET_SIZE*2, allocator = context.allocator)
+    recv_buffer := make([]u8, noise.MAX_PACKET_SIZE*2, allocator = allocator)
     defer delete(recv_buffer, allocator = allocator)
     backing_arena : mem.Arena
     mem.arena_init(&backing_arena, recv_buffer)
@@ -329,6 +327,7 @@ main :: proc() {
         }
 
         encrypt_and_send(&connection, test_data[:], allocator = context.allocator)
+        fmt.println("SUCCESS!!")
     }
 
     when ODIN_OS == .Linux {
