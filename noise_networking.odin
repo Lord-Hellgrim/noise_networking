@@ -14,7 +14,6 @@ import "core:mem"
 
 DEFAULT_PROTOCOL_STRING :: "Noise_XX_25519_AESGCM_SHA256"
 
-
 Error :: enum {
     none,
     send_error,
