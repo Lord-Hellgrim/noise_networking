@@ -1,6 +1,7 @@
 #+vet explicit-allocators
 package noise_net
 
+import "core:crypto/ecdh"
 import "core:crypto"
 import "core:crypto/hash"
 import "core:crypto/noise"
@@ -11,7 +12,7 @@ import "core:slice"
 import "core:mem"
 
 
-DEFAULT_PROTOCOL_STRING :: "Noise_NN_25519_AESGCM_SHA256"
+DEFAULT_PROTOCOL_STRING :: "Noise_XX_25519_AESGCM_SHA256"
 
 
 Error :: enum {
@@ -39,7 +40,12 @@ initiate_connection :: proc(server_address: net.Endpoint, allocator := context.a
     }
 
     handshakestate : noise.Handshake_State
-    init_status := noise.handshake_init(&handshakestate, true, nil, nil, nil, DEFAULT_PROTOCOL_STRING, psk = nil)
+
+    s := new(ecdh.Private_Key, allocator = allocator)
+    defer free(s, allocator = allocator)
+    blech := ecdh.private_key_generate(s, .X25519)
+
+    init_status := noise.handshake_init(&handshakestate, true, nil, s, nil, DEFAULT_PROTOCOL_STRING, psk = nil)
     if init_status != .Ok {
         fmt.println("Init_status: ", init_status)
         panic("Encountered an init status error")
@@ -83,10 +89,12 @@ initiate_connection :: proc(server_address: net.Endpoint, allocator := context.a
     }
 }
 
-establish_connection :: proc(socket: net.TCP_Socket, peer: net.Endpoint, allocator := context.allocator) -> (Connection, Error) {
+establish_connection :: proc(socket: net.TCP_Socket, peer: net.Endpoint, s: ecdh.Private_Key, allocator := context.allocator) -> (Connection, Error) {
+
+    s := s
 
     handshakestate : noise.Handshake_State
-    init_error := noise.handshake_init(&handshakestate, false, nil, nil, nil, DEFAULT_PROTOCOL_STRING, psk = nil)
+    init_error := noise.handshake_init(&handshakestate, false, nil, &s, nil, DEFAULT_PROTOCOL_STRING, psk = nil)
     fmt.println(handshakestate)
     if init_error != .Ok {
         panic("FAILED TO INIT HANDSHAKESTATE")
@@ -288,11 +296,14 @@ main :: proc() {
         }
         listener, listen_error := net.listen_tcp(server_address)
         fmt.println("Server running...")
+        s := new(ecdh.Private_Key, allocator = allocator)
+        defer free(s, allocator = allocator)
+        blech := ecdh.private_key_generate(s, .X25519)
         server_should_run := true
         for server_should_run {
             socket, peer, accept_error := net.accept_tcp(listener)
             fmt.println("Connection accepted")
-            connection, connection_status := establish_connection(socket, peer, allocator = context.allocator)
+            connection, connection_status := establish_connection(socket, peer, s, allocator = context.allocator)
             fmt.println(connection)
             decrypted_message, recv_error := receive_and_decrypt(&connection, allocator = context.allocator)
 
