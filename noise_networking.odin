@@ -1,3 +1,4 @@
+#+vet explicit-allocators
 package noise_net
 
 import "core:crypto"
@@ -27,7 +28,7 @@ Connection :: struct {
 }
 
 
-initiate_connection :: proc(server_address: net.Endpoint) -> (Connection, Error) {
+initiate_connection :: proc(server_address: net.Endpoint, allocator := context.allocator) -> (Connection, Error) {
 
     socket, dial_error := net.dial_tcp(server_address)
     if dial_error != net.Dial_Error.None {
@@ -43,20 +44,23 @@ initiate_connection :: proc(server_address: net.Endpoint) -> (Connection, Error)
     }
 
     decrypt_buffer : [150]u8
-    message, write_status := noise.handshake_write_message(&handshakestate, nil)
+
+
+
+    message, write_status := noise.handshake_write_message(&handshakestate, nil, allocator = allocator)
     if write_status != .Handshake_Pending {
         fmt.println("write status: ", write_status)
         panic("Encountered write error")
     }
     send_error := send_message(socket, message); if send_error != .none { panic("SEND ERROR") };
     fmt.println("first message: ", message)
-    delete(message)
+    delete(message, allocator = allocator)
     
     recv_buffer: [150]u8
     bytes_read, recv_error := receive_message(socket, recv_buffer[:]); if recv_error != .none { panic("RECV ERROR") };
     fmt.println(recv_buffer[:bytes_read])
 
-    _, read_status := noise.handshake_read_message(&handshakestate, recv_buffer[:bytes_read], dst = decrypt_buffer[:])
+    _, read_status := noise.handshake_read_message(&handshakestate, recv_buffer[:bytes_read], dst = decrypt_buffer[:], allocator = allocator)
 
     fmt.println(read_status)
 
@@ -78,7 +82,7 @@ initiate_connection :: proc(server_address: net.Endpoint) -> (Connection, Error)
     }
 }
 
-establish_connection :: proc(socket: net.TCP_Socket, peer: net.Endpoint) -> (Connection, Error) {
+establish_connection :: proc(socket: net.TCP_Socket, peer: net.Endpoint, allocator := context.allocator) -> (Connection, Error) {
 
     handshakestate : noise.Handshake_State
     init_error := noise.handshake_init(&handshakestate, false, nil, nil, nil, DEFAULT_PROTOCOL_STRING, psk = nil)
@@ -91,14 +95,14 @@ establish_connection :: proc(socket: net.TCP_Socket, peer: net.Endpoint) -> (Con
     decryption_buffer : [150]u8
     bytes_read, recv_error := receive_message(socket, message[:])
     fmt.println("first message: ", message[:bytes_read])
-    _, read_status := noise.handshake_read_message(&handshakestate, message[:bytes_read], dst = decryption_buffer[:])
+    _, read_status := noise.handshake_read_message(&handshakestate, message[:bytes_read], dst = decryption_buffer[:], allocator = allocator)
 
     slice.zero(message)
-    new_message, write_status := noise.handshake_write_message(&handshakestate, nil)
+    new_message, write_status := noise.handshake_write_message(&handshakestate, nil, allocator = allocator)
     
     send_error := send_message(socket, new_message); if send_error != .none { panic("SEND ERROR") };
     fmt.println(new_message)
-    delete(new_message)
+    delete(new_message, allocator = allocator)
 
     if handshakestate.status == .Handshake_Complete {
         cipherstates : noise.Cipher_States
@@ -120,7 +124,7 @@ establish_connection :: proc(socket: net.TCP_Socket, peer: net.Endpoint) -> (Con
     return {}, .none
 }
 
-encrypt_and_send :: proc(connection: ^Connection, plaintext_data: []u8) -> Error {
+encrypt_and_send :: proc(connection: ^Connection, plaintext_data: []u8, allocator := context.allocator) -> Error {
 
     number_of_packets := len(plaintext_data) / noise.MAX_PACKET_SIZE + 1
 
@@ -128,8 +132,8 @@ encrypt_and_send :: proc(connection: ^Connection, plaintext_data: []u8) -> Error
     endian.put_u64(number_of_packets_as_bytes[:], .Little, u64(number_of_packets))
     net.send_tcp(connection.socket, number_of_packets_as_bytes[:])
 
-    recv_buffer := make([]u8, noise.MAX_PACKET_SIZE*2)
-    defer delete(recv_buffer)
+    recv_buffer := make([]u8, noise.MAX_PACKET_SIZE*2, allocator = context.allocator)
+    defer delete(recv_buffer, allocator = allocator)
     backing_arena : mem.Arena
     mem.arena_init(&backing_arena, recv_buffer)
     arena := mem.arena_allocator(&backing_arena)
@@ -157,11 +161,11 @@ receive_and_decrypt :: proc(connection: ^Connection, allocator := context.alloca
     net.recv_tcp(connection.socket, number_of_packet_buffer[:])
     number_of_packets, _ := endian.get_u64(number_of_packet_buffer[:], .Little)
 
-    total_message := make([]u8, number_of_packets * noise.MAX_PACKET_SIZE)
+    total_message := make([]u8, number_of_packets * noise.MAX_PACKET_SIZE, allocator = allocator)
     total_pointer := 0
 
-    recv_buffer := make([]u8, noise.MAX_PACKET_SIZE)
-    defer delete(recv_buffer)
+    recv_buffer := make([]u8, noise.MAX_PACKET_SIZE, allocator = allocator)
+    defer delete(recv_buffer, allocator = allocator)
     for i in 0..<number_of_packets {
         bytes_read, recv_status := receive_message(connection.socket, recv_buffer)
         if bytes_read == 0 {
@@ -172,7 +176,8 @@ receive_and_decrypt :: proc(connection: ^Connection, allocator := context.alloca
             &connection.cipherstates, 
             nil, 
             recv_buffer[:bytes_read], 
-            dst = total_message[total_pointer:][:bytes_read - noise.TAG_SIZE]
+            dst = total_message[total_pointer:][:bytes_read - noise.TAG_SIZE],
+            allocator = allocator
         )
         fmt.println("open status", open_status)
         fmt.println("start of current message: ", total_message[total_pointer:][:20])
@@ -232,9 +237,9 @@ receive_message :: proc(socket: net.TCP_Socket, dst: []u8) -> (int, Error) {
     return bytes_read, .none
 }
 
-make_test_data :: proc(seed: int, data_size: int) -> []u8 {
+make_test_data :: proc(seed: int, data_size: int, allocator := context.allocator) -> []u8 {
     x := seed
-    data := make([]u8, data_size)
+    data := make([]u8, data_size, allocator = allocator)
     for i in 0..<len(data) {
         x = (x * 654546877654 + 8351) % 255
         data[i] = u8(x)
@@ -246,7 +251,7 @@ make_test_data :: proc(seed: int, data_size: int) -> []u8 {
 
 main :: proc() {
 
-    test_data := make_test_data(745272, 1_000_000)
+    test_data := make_test_data(745272, 1_000_000, allocator = context.allocator)
 
     
     when ODIN_OS == .Windows {
@@ -254,13 +259,13 @@ main :: proc() {
         if !parsed_correctly {
             panic("Couldn't parse endpoint address")
         }
-        connection, connection_error := initiate_connection(server_address)
+        connection, connection_error := initiate_connection(server_address, allocator = context.allocator)
         fmt.println(connection)
         if connection_error != .none {
             panic("CONNECTION ERROR")
         }
 
-        encrypt_and_send(&connection, test_data[:])
+        encrypt_and_send(&connection, test_data[:], allocator = context.allocator)
     }
 
     when ODIN_OS == .Linux {
@@ -274,9 +279,9 @@ main :: proc() {
         for server_should_run {
             socket, peer, accept_error := net.accept_tcp(listener)
             fmt.println("Connection accepted")
-            connection, connection_status := establish_connection(socket, peer)
+            connection, connection_status := establish_connection(socket, peer, allocator = context.allocator)
             fmt.println(connection)
-            decrypted_message, recv_error := receive_and_decrypt(&connection)
+            decrypted_message, recv_error := receive_and_decrypt(&connection, allocator = context.allocator)
 
             fmt.println("test data start: ", test_data[:20])
             fmt.println("decrypted start: ", decrypted_message[:20])
