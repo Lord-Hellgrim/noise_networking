@@ -14,6 +14,8 @@ import "core:mem"
 
 DEFAULT_PROTOCOL_STRING :: "Noise_XX_25519_AESGCM_SHA256"
 
+ABSOLUTE_MAX_PACKETS :: 10_000_000_000 / noise.MAX_PACKET_SIZE
+
 Error :: enum {
     none,
     send_error,
@@ -28,14 +30,13 @@ Connection :: struct {
     peer: net.Endpoint,
 }
 
-
 // Always use a zeroing allocator when calling this function. Delete calls should zero freed memory.
 initiate_connection :: proc(server_address: net.Endpoint, allocator := context.allocator) -> (Connection, Error) {
 
     socket, dial_error := net.dial_tcp(server_address)
     if dial_error != net.Dial_Error.None {
         fmt.println(dial_error)
-        panic("Encountered a dial error")
+        return {}, .initiation_error
     }
 
     handshakestate : noise.Handshake_State
@@ -47,24 +48,22 @@ initiate_connection :: proc(server_address: net.Endpoint, allocator := context.a
     init_status := noise.handshake_init(&handshakestate, true, nil, s, nil, DEFAULT_PROTOCOL_STRING, psk = nil)
     if init_status != .Ok {
         fmt.println("Init_status: ", init_status)
-        panic("Encountered an init status error")
+        return {}, .initiation_error
     }
-
-    decrypt_buffer : [150]u8
 
     input_message : []u8 = nil
     for i in 0..<6 {
         
         message, payload, write_status := noise.handshake_initiator_step(&handshakestate, input_message, allocator = allocator)
         fmt.println("handshake status: ", write_status)
-        send_error := send_message(socket, message); if send_error != .none { panic("SEND ERROR") };
+        send_error := send_message(socket, message); if send_error != .none { return {}, .send_error };
         fmt.println("message: ", message)
         delete(message, allocator = allocator)
         if write_status == .Handshake_Complete {
             break
         }
         recv_buffer: [150]u8
-        bytes_read, recv_error := receive_message(socket, recv_buffer[:]); if recv_error != .none { panic("RECV ERROR") };
+        bytes_read, recv_error := receive_message(socket, recv_buffer[:]); if recv_error != .none { return {}, .send_error };
         fmt.println(recv_buffer[:bytes_read])
         input_message = recv_buffer[:bytes_read]
         
@@ -88,32 +87,40 @@ initiate_connection :: proc(server_address: net.Endpoint, allocator := context.a
     }
 }
 
-establish_connection :: proc(socket: net.TCP_Socket, peer: net.Endpoint, s: ecdh.Private_Key, allocator := context.allocator) -> (Connection, Error) {
-
-    s := s
+establish_connection :: proc(socket: net.TCP_Socket, peer: net.Endpoint, s: ^ecdh.Private_Key, allocator := context.allocator) -> (Connection, noise.Status) {
 
     handshakestate : noise.Handshake_State
-    init_error := noise.handshake_init(&handshakestate, false, nil, &s, nil, DEFAULT_PROTOCOL_STRING, psk = nil)
+    init_error := noise.handshake_init(&handshakestate, false, nil, s, nil, DEFAULT_PROTOCOL_STRING, psk = nil)
     fmt.println(handshakestate)
     if init_error != .Ok {
-        panic("FAILED TO INIT HANDSHAKESTATE")
+        return {}, init_error
     }
-    message_buffer : [300]u8
+    message_buffer : [150]u8
     message := message_buffer[:]
 
+    final_status : noise.Status
     for i in 0..<6 {
         fmt.println("loop nr: ", i)
         bytes_read, recv_error := receive_message(socket, message[:])
         input_message := message[:bytes_read]
         fmt.println("message: ", input_message)
         output_message, payload, status := noise.handshake_responder_step(&handshakestate, input_message, allocator = allocator)
-        
-        send_error := send_message(socket, output_message); if send_error != .none { panic("SEND ERROR") };
-        fmt.println(output_message)
-        delete(output_message, allocator = allocator)
-
-        if status == .Handshake_Complete {
-            break
+        defer delete(output_message, allocator = allocator)
+        defer mem.zero_explicit(raw_data(output_message), len(output_message))
+        #partial switch status {
+            case .Handshake_Pending: {
+                final_status = status
+                send_error := send_message(socket, output_message); if send_error != .none { return {}, .Handshake_Failed };
+                fmt.println(output_message)
+            }
+            case .Handshake_Complete: {
+                break
+            }
+            case: {
+                net.close(socket)
+                mem.zero_explicit(&handshakestate, size_of(noise.Handshake_State))
+                return {}, status
+            }
         }
     }
 
@@ -123,25 +130,31 @@ establish_connection :: proc(socket: net.TCP_Socket, peer: net.Endpoint, s: ecdh
         cipherstates : noise.Cipher_States
         split_status := noise.handshake_split(&handshakestate, &cipherstates)
         if split_status != .Ok {
-            return {}, .split_error
+            return {}, split_status
         } else {
             connection := Connection {
                 socket = socket,
                 cipherstates = cipherstates,
                 peer = peer,
             }
-            return connection, .none
+            return connection, .Ok
         }
     } else {
-        panic("HANDSHAKE INCOMPLETE AFTER WRITE READ WRITE!!!")
+        return {}, final_status
     }
 
-    return {}, .none
+    return {}, .Ok
+}
+
+destroy_connection :: proc(connection: ^Connection) {
+    net.close(connection.socket)
+    mem.zero_explicit(connection, size_of(Connection))
+
 }
 
 encrypt_and_send :: proc(connection: ^Connection, plaintext_data: []u8, allocator := context.allocator) -> Error {
 
-    number_of_packets := len(plaintext_data) / noise.MAX_PACKET_SIZE + 1
+    number_of_packets := (len(plaintext_data) + (noise.MAX_PACKET_SIZE - noise.TAG_SIZE) - 1) / (noise.MAX_PACKET_SIZE - noise.TAG_SIZE)
 
     number_of_packets_as_bytes : [8]u8
     endian.put_u64(number_of_packets_as_bytes[:], .Little, u64(number_of_packets))
@@ -162,6 +175,9 @@ encrypt_and_send :: proc(connection: ^Connection, plaintext_data: []u8, allocato
         sealed_message, status := noise.seal_message(&connection.cipherstates, nil, plaintext_data[total_sent:total_sent + packet_size], allocator = arena)
         fmt.println("seal_message status: ", status)
         send_error = send_message(connection.socket, sealed_message)
+        if send_error != .none {
+            return .send_error
+        }
         total_sent += packet_size
     }
 
@@ -170,21 +186,43 @@ encrypt_and_send :: proc(connection: ^Connection, plaintext_data: []u8, allocato
     return send_error
 }
 
-receive_and_decrypt :: proc(connection: ^Connection, allocator := context.allocator) -> ([]u8, Error) {
+receive_and_decrypt :: proc(connection: ^Connection, max_packets: u64 = 16, allocator := context.allocator) -> ([]u8, Error) {
     
-    number_of_packet_buffer : [8]u8
-    net.recv_tcp(connection.socket, number_of_packet_buffer[:])
-    number_of_packets, _ := endian.get_u64(number_of_packet_buffer[:], .Little)
+    if max_packets > ABSOLUTE_MAX_PACKETS {
+        return nil, .recv_error
+    }
 
+    number_of_packet_buffer : [8]u8
+    bytes_read, recv_error := net.recv_tcp(connection.socket, number_of_packet_buffer[:])
+    if recv_error != .None {
+        destroy_connection(connection)
+        return nil, .recv_error
+    }
+
+    if bytes_read < 8 {
+        destroy_connection(connection)
+        return nil, .recv_error
+    }
+    number_of_packets, _ := endian.get_u64(number_of_packet_buffer[:], .Little)
+    if number_of_packets > max_packets {
+        destroy_connection(connection)
+        return nil, .recv_error
+    }
     total_message := make([]u8, number_of_packets * noise.MAX_PACKET_SIZE, allocator = allocator)
     total_pointer := 0
 
     recv_buffer := make([]u8, noise.MAX_PACKET_SIZE, allocator = allocator)
     defer delete(recv_buffer, allocator = allocator)
+    defer mem.zero_explicit(raw_data(recv_buffer), len(recv_buffer))
     for i in 0..<number_of_packets {
         bytes_read, recv_status := receive_message(connection.socket, recv_buffer)
-        if bytes_read == 0 {
-            panic("READ 0 bytes during recv loop")
+        if bytes_read < noise.TAG_SIZE {
+            destroy_connection(connection)
+            return nil, .recv_error
+        }
+        if recv_status != .none{
+            destroy_connection(connection)
+            return nil, recv_status
         }
         // fmt.println("bytes read this loop: ", bytes_read)
         _, open_status := noise.open_message(
@@ -195,7 +233,10 @@ receive_and_decrypt :: proc(connection: ^Connection, allocator := context.alloca
             allocator = allocator
         )
         fmt.println("open status", open_status)
-        fmt.println("start of current message: ", total_message[total_pointer:][:20])
+        if open_status != .Ok {
+            destroy_connection(connection)
+            return nil, .none
+        }
         total_pointer += bytes_read - noise.TAG_SIZE
     }
 
@@ -235,16 +276,23 @@ receive_message :: proc(socket: net.TCP_Socket, dst: []u8) -> (int, Error) {
         return 0, .recv_error
     }
 
-    
+
     message_len, _ := endian.get_u64(len_buffer[:], .Little)
     if message_len > u64(len(dst)) {
         return 0, .recv_error
     }
 
     bytes_read = 0
+    zero_bytes_read_counter := 0
     for u64(bytes_read) < message_len {
         new_bytes, loop_error := net.recv_tcp(socket, dst[bytes_read:message_len])
         // fmt.println("new bytes read: ", new_bytes)
+        if new_bytes == 0 {
+            zero_bytes_read_counter += 1
+            if zero_bytes_read_counter > 10 {
+                return 0, .recv_error
+            }
+        }
         bytes_read += new_bytes
         if loop_error != .None {
             return bytes_read, .recv_error
@@ -290,7 +338,7 @@ main :: proc() {
         encrypt_and_send(&connection, test_data[:], allocator = context.allocator)
     }
 
-    when ODIN_OS == .Linux {
+    when ODIN_OS == .Windows {
         linux_server_address, linux_parsed_correctly := net.parse_endpoint("127.0.0.1:3005")
         if !linux_parsed_correctly {
             panic("Couldn't parse endpoint address")
@@ -304,7 +352,7 @@ main :: proc() {
         for server_should_run {
             socket, peer, accept_error := net.accept_tcp(listener)
             fmt.println("Connection accepted")
-            connection, connection_status := establish_connection(socket, peer, s^, allocator = context.allocator)
+            connection, connection_status := establish_connection(socket, peer, s, allocator = context.allocator)
             fmt.println(connection)
             decrypted_message, recv_error := receive_and_decrypt(&connection, allocator = context.allocator)
 
