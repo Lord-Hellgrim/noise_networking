@@ -507,6 +507,7 @@ main :: proc() {
         if status == .ok {
             fmt.println("SUCCESS!!")
         } else {
+            fmt.println(status)
             fmt.println("FAILED TO CONNECT")
             return
         }
